@@ -156,6 +156,7 @@
     "Camera video": "Запись с камеры",
     "Choose camera": "Выбрать камеру",
     "No cameras were found": "Камеры не найдены",
+    "No camera could be opened": "Не удалось открыть ни одну камеру",
     "camera video": "видео с камеры",
     "Unsupported camera format": "Неподдерживаемый формат камеры",
     "The camera returned an empty frame": "Камера вернула пустой кадр",

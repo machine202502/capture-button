@@ -34,6 +34,9 @@ pub const ID_TRAY_AUDIO: i32 = 203;
 pub const ID_TRAY_STOP: i32 = 204;
 pub const ID_TRAY_EXIT: i32 = 205;
 pub const ID_TRAY_OPEN: i32 = 206;
+/// Camera video started from the tray: it reuses the last camera instead of
+/// asking, unlike the window's camera picker.
+pub const ID_TRAY_CAMERA_VIDEO: i32 = 207;
 
 static QUEUE: OnceLock<(Mutex<Vec<ShellEventProxy>>, Condvar)> = OnceLock::new();
 static UI_WAKE: OnceLock<(Mutex<bool>, Condvar)> = OnceLock::new();

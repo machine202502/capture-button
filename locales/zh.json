@@ -156,6 +156,7 @@
     "Camera video": "摄像头录制",
     "Choose camera": "选择摄像头",
     "No cameras were found": "未找到摄像头",
+    "No camera could be opened": "无法打开任何摄像头",
     "camera video": "摄像头视频",
     "Unsupported camera format": "不支持的摄像头格式",
     "The camera returned an empty frame": "摄像头返回了空帧",

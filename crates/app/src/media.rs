@@ -71,6 +71,9 @@ pub struct RecordOptions {
     pub window: bool,
     /// Camera index from `camera::list`; when set, the camera is the video source.
     pub camera: Option<platform::camera::CameraIndex>,
+    /// Cameras to fall back to, in order, when `camera` does not deliver a
+    /// frame. The first one that opens is used; the rest are left alone.
+    pub camera_alternatives: Vec<platform::camera::CameraIndex>,
     /// Keep recording if the chosen monitor or window disappears.
     pub resilient: bool,
     pub show_no_signal: bool,

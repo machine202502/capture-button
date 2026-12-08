@@ -17,8 +17,8 @@ use platform::geom::{Activity, TrayClick};
 use platform::i18n::{tr, trf};
 use platform::shell::{
     HotkeyAction, HotkeyBinding, HotkeyChoice, HotkeyEvent, ShellEvent, TrayBadge, TrayEntry,
-    TrayGlyph, ID_TRAY_AREA, ID_TRAY_AUDIO, ID_TRAY_EXIT, ID_TRAY_OPEN, ID_TRAY_SHOT, ID_TRAY_STOP,
-    ID_TRAY_VIDEO, LEVEL_TIMER, TIMER_ID,
+    TrayGlyph, ID_TRAY_AREA, ID_TRAY_AUDIO, ID_TRAY_CAMERA_VIDEO, ID_TRAY_EXIT, ID_TRAY_OPEN,
+    ID_TRAY_SHOT, ID_TRAY_STOP, ID_TRAY_VIDEO, LEVEL_TIMER, TIMER_ID,
 };
 pub(crate) use settings::{CaptureSettings, ProfileRef, Settings};
 use std::path::PathBuf;
@@ -330,11 +330,24 @@ fn recording_tip(kind: RecordingKind, seconds: u64) -> String {
     )
 }
 
+/// Puts the camera the last camera video used first. The rest keep the order
+/// the system listed them in, so the first one that answers is the fallback.
+/// An empty or unknown name changes nothing.
+fn ordered_cameras(mut cameras: Vec<camera::CameraInfo>, last: &str) -> Vec<camera::CameraInfo> {
+    if !last.is_empty() {
+        if let Some(position) = cameras.iter().position(|camera| camera.name == last) {
+            let preferred = cameras.remove(position);
+            cameras.insert(0, preferred);
+        }
+    }
+    cameras
+}
+
 fn tray_item_enabled(mode: Mode, id: i32) -> bool {
     match id {
         ID_TRAY_AREA | ID_TRAY_SHOT => mode == Mode::Idle || mode == Mode::Recording,
         ID_TRAY_VIDEO | ID_TRAY_AUDIO => mode == Mode::Idle,
-        ui::ID_CAMERA_PHOTO | ui::ID_CAMERA_VIDEO => mode == Mode::Idle,
+        ui::ID_CAMERA_PHOTO | ui::ID_CAMERA_VIDEO | ID_TRAY_CAMERA_VIDEO => mode == Mode::Idle,
         ID_TRAY_STOP => mode == Mode::Recording,
         _ => true,
     }
@@ -428,6 +441,8 @@ struct App {
     pending_window: bool,
     pending_resilient: bool,
     pending_camera: Option<camera::CameraIndex>,
+    /// Cameras tried in order when `pending_camera` fails to open.
+    pending_camera_alternatives: Vec<camera::CameraIndex>,
     pending_cameras: Vec<camera::CameraIndex>,
     pending_camera_action: Option<bool>,
     camera_photo: Option<Receiver<Result<PathBuf, String>>>,
@@ -479,6 +494,7 @@ impl App {
             pending_window: false,
             pending_resilient: false,
             pending_camera: None,
+            pending_camera_alternatives: Vec::new(),
             pending_cameras: Vec::new(),
             pending_camera_action: None,
             camera_photo: None,
@@ -533,7 +549,7 @@ impl App {
                 glyph: TrayGlyph::Video,
             },
             TrayEntry::Item {
-                id: ui::ID_CAMERA_VIDEO,
+                id: ID_TRAY_CAMERA_VIDEO,
                 text: tr("Camera video"),
                 glyph: TrayGlyph::CameraVideo,
             },
@@ -1004,6 +1020,7 @@ impl App {
             }
             ui::ID_CAMERA_PHOTO => self.camera_action(true),
             ui::ID_CAMERA_VIDEO => self.camera_action(false),
+            ID_TRAY_CAMERA_VIDEO => self.tray_camera_video(),
             ui::ID_CAMERA_CLOSE => {
                 // Closing the picker is a cancellation: nothing may stay queued
                 // for a camera that was never chosen.
@@ -1220,6 +1237,47 @@ impl App {
         self.pending_cameras.clear();
         if let Some(camera) = camera {
             self.start_camera(&camera, photo);
+        }
+    }
+
+    /// Camera video from the tray starts at once: with the camera the last
+    /// camera video used, or with the first one that answers when that camera
+    /// is gone or busy. The window's camera button keeps its picker.
+    fn tray_camera_video(&mut self) {
+        if self.mode != Mode::Idle || self.camera_photo.is_some() {
+            return;
+        }
+        self.read_ui(true);
+        let cameras = match camera::list() {
+            Ok(cameras) => cameras,
+            Err(error) => {
+                self.error(&error);
+                return;
+            }
+        };
+        if cameras.is_empty() {
+            self.error(&tr("No cameras were found"));
+            return;
+        }
+        let mut ordered = ordered_cameras(cameras, &self.settings.last_camera_video);
+        let first = ordered.remove(0);
+        self.pending_camera = Some(first.index);
+        self.pending_camera_alternatives = ordered.into_iter().map(|camera| camera.index).collect();
+        self.start_capture(ProfileRef::Capture, Take::Picture, None, false, false, None);
+    }
+
+    /// Remembers the camera a take actually opened, so the next tray camera
+    /// video starts there. A fallback camera is remembered too.
+    fn remember_camera(&mut self, index: &camera::CameraIndex) {
+        let Ok(cameras) = camera::list() else {
+            return;
+        };
+        let Some(found) = cameras.into_iter().find(|camera| &camera.index == index) else {
+            return;
+        };
+        if self.settings.last_camera_video != found.name {
+            self.settings.last_camera_video = found.name;
+            self.settings.save();
         }
     }
 
@@ -1523,6 +1581,7 @@ impl App {
         }
         let (profile, audio_only) = recording.session();
         let camera = self.pending_camera.take();
+        let camera_alternatives = std::mem::take(&mut self.pending_camera_alternatives);
         self.conceal_for_ui(hide);
         self.region_outline = region && !audio_only && camera.is_none();
         let monitors =
@@ -1561,6 +1620,7 @@ impl App {
             threads: self.settings.threads,
             window,
             camera: camera.clone(),
+            camera_alternatives,
             resilient,
             show_no_signal: self.settings.show_no_signal,
             show_card: self.settings.show_card,
@@ -1572,6 +1632,11 @@ impl App {
         self.close_previews();
         match media::Session::start(options) {
             Ok(session) => {
+                // A camera take may have fallen back to another camera; the
+                // next tray recording starts there.
+                if let Some(chosen) = session.camera().cloned() {
+                    self.remember_camera(&chosen);
+                }
                 self.session = Some(session);
                 self.live_gain = Some(mic_gain);
                 self.live_gain_id = Some(gain_id);
@@ -1944,7 +2009,7 @@ impl App {
             (ID_TRAY_AUDIO, "Record audio"),
             (ID_TRAY_SHOT, "Screenshot screen"),
             (ui::ID_CAMERA_PHOTO, "Camera photo"),
-            (ui::ID_CAMERA_VIDEO, "Camera video"),
+            (ID_TRAY_CAMERA_VIDEO, "Camera video"),
             (ID_TRAY_STOP, "Stop capture"),
             (ID_TRAY_EXIT, "Exit"),
         ];
@@ -2228,7 +2293,7 @@ mod photo_tests {
     }
 
     /// Every button that starts a capture, and the tray rows that do the same.
-    const CAPTURE_COMMANDS: [i32; 7] = [
+    const CAPTURE_COMMANDS: [i32; 8] = [
         ID_SHOT_SCREEN,
         ID_SHOT_SOURCE,
         ID_SHOT_REGION,
@@ -2236,6 +2301,7 @@ mod photo_tests {
         ID_TRAY_SHOT,
         ui::ID_CAMERA_PHOTO,
         ui::ID_CAMERA_VIDEO,
+        ID_TRAY_CAMERA_VIDEO,
     ];
 
     #[test]
@@ -2259,6 +2325,35 @@ mod photo_tests {
             assert!(accepts_command(mode, id, false), "{id}");
             assert!(tray_item_enabled(mode, id), "{id}");
         }
+    }
+
+    fn cameras() -> Vec<camera::CameraInfo> {
+        ["Front", "Back", "Usb"]
+            .iter()
+            .enumerate()
+            .map(|(index, name)| camera::CameraInfo {
+                name: (*name).into(),
+                index: camera::CameraIndex::Index(index as u32),
+            })
+            .collect()
+    }
+
+    /// The tray's camera video uses the camera of the last camera video, and
+    /// leaves the rest in system order so the first working one is the fallback.
+    #[test]
+    fn the_last_camera_goes_first_and_the_others_keep_their_order() {
+        let ordered = ordered_cameras(cameras(), "Back");
+        assert_eq!(
+            ordered
+                .iter()
+                .map(|camera| camera.name.as_str())
+                .collect::<Vec<_>>(),
+            ["Back", "Front", "Usb"]
+        );
+        let unknown = ordered_cameras(cameras(), "Gone");
+        assert_eq!(unknown[0].name, "Front");
+        let unused = ordered_cameras(cameras(), "");
+        assert_eq!(unused[0].name, "Front");
     }
 
     fn monitor(id: &str, x: i32, width: u32, primary: bool) -> platform::screen::MonitorInfo {

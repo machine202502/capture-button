@@ -156,6 +156,7 @@
     "Camera video": "Camera video",
     "Choose camera": "Choose camera",
     "No cameras were found": "No cameras were found",
+    "No camera could be opened": "No camera could be opened",
     "camera video": "camera video",
     "Unsupported camera format": "Unsupported camera format",
     "The camera returned an empty frame": "The camera returned an empty frame",

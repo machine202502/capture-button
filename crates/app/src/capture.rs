@@ -99,21 +99,21 @@ fn signal_present(tracked: bool, usable: bool, capture_alive: bool, frame_arrive
 fn record(
     options: RecordOptions,
     stop: Arc<AtomicBool>,
-    ready: std::sync::mpsc::Sender<Result<(), String>>,
+    ready: std::sync::mpsc::Sender<Result<Option<platform::camera::CameraIndex>, String>>,
 ) -> Result<Prepared, String> {
     match prepare(&options, &stop) {
         Ok(session) => {
             let partial = session.scratch.clone();
-            // The caller gives up after the eight-second start timeout and
-            // cancels a take whose first frame never arrived (a portal pick can
-            // sit in `prepare` much longer). Such a take must not be published:
-            // it would be a one-frame file the user reads as broken.
+            // The caller gives up after its start timeout and cancels a take
+            // whose first frame never arrived (a portal pick can sit in
+            // `prepare` much longer). Such a take must not be published: it
+            // would be a one-frame file the user reads as broken.
             if stop.load(Ordering::SeqCst) {
                 drop(session);
                 let _ = std::fs::remove_file(&partial);
                 return Err(tr("Capture did not start"));
             }
-            let _ = ready.send(Ok(()));
+            let _ = ready.send(Ok(session.camera_index.clone()));
             match session.run(options, stop) {
                 Ok(prepared) => Ok(prepared),
                 Err(error) => {
@@ -140,6 +140,8 @@ struct Live {
     inputs: Vec<AudioIn>,
     video: Option<ScreenCapture>,
     camera: Option<CameraSource>,
+    /// Which camera actually opened, after the alternatives were tried.
+    camera_index: Option<platform::camera::CameraIndex>,
     writer: VideoWriter,
     last: Option<Frame>,
     recover: Option<Window>,
@@ -493,15 +495,33 @@ fn prepare(options: &RecordOptions, _stop: &AtomicBool) -> Result<Live, String> 
     }
     let mut recover = None;
     let mut camera = None;
+    let mut camera_index = None;
     let mut camera_frame = None;
     if !options.audio_only {
-        if let Some(index) = options.camera.as_ref() {
-            let mut source = CameraSource::open(index)?;
-            let frame = source.frame()?;
-            rect.w = frame.width.max(2) & !1;
-            rect.h = frame.height.max(2) & !1;
-            camera_frame = Some(frame);
-            camera = Some(source);
+        if let Some(first) = options.camera.as_ref() {
+            // The last camera the user recorded with is the first choice. If
+            // it fails to deliver a frame, the next one is tried, so a tray
+            // recording still starts when that camera is unplugged or busy.
+            let mut last_error = None;
+            for index in std::iter::once(first).chain(options.camera_alternatives.iter()) {
+                match CameraSource::open(index) {
+                    Ok(mut source) => match source.frame() {
+                        Ok(frame) => {
+                            rect.w = frame.width.max(2) & !1;
+                            rect.h = frame.height.max(2) & !1;
+                            camera_frame = Some(frame);
+                            camera = Some(source);
+                            camera_index = Some(index.clone());
+                            break;
+                        }
+                        Err(error) => last_error = Some(error),
+                    },
+                    Err(error) => last_error = Some(error),
+                }
+            }
+            if camera.is_none() {
+                return Err(last_error.unwrap_or_else(|| tr("No camera could be opened")));
+            }
         }
     }
     let mut video = if options.audio_only || camera.is_some() {
@@ -592,6 +612,7 @@ fn prepare(options: &RecordOptions, _stop: &AtomicBool) -> Result<Live, String> 
         inputs,
         video,
         camera,
+        camera_index,
         writer,
         last,
         recover,
@@ -609,11 +630,17 @@ pub struct Session {
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<Result<Prepared, String>>>,
     error: std::sync::mpsc::Receiver<String>,
+    /// The camera the take actually opened, if it is a camera take.
+    camera: Option<platform::camera::CameraIndex>,
 }
 
 impl Session {
     pub fn start(options: RecordOptions) -> Result<Self, String> {
         let (ready_tx, ready_rx) = std::sync::mpsc::channel();
+        // A camera take may try several cameras before the first frame arrives,
+        // each waiting up to its own first-frame timeout; give the worker room
+        // for that on top of the usual portal wait.
+        let ready_timeout = Duration::from_secs(8 + 5 * options.camera_alternatives.len() as u64);
         let (error_tx, error_rx) = std::sync::mpsc::channel();
         let stop = Arc::new(AtomicBool::new(false));
         let worker_stop = stop.clone();
@@ -627,11 +654,12 @@ impl Session {
                 result
             })
             .map_err(|error| error.to_string())?;
-        match ready_rx.recv_timeout(Duration::from_secs(8)) {
-            Ok(Ok(())) => Ok(Self {
+        match ready_rx.recv_timeout(ready_timeout) {
+            Ok(Ok(camera)) => Ok(Self {
                 stop,
                 thread: Some(thread),
                 error: error_rx,
+                camera,
             }),
             Ok(Err(error)) => {
                 let _ = thread.join();
@@ -648,6 +676,12 @@ impl Session {
                 Err(tr("Capture did not start"))
             }
         }
+    }
+
+    /// The camera this take actually opened. When a fallback camera was used,
+    /// this is that camera, so the caller can remember it for the next take.
+    pub fn camera(&self) -> Option<&platform::camera::CameraIndex> {
+        self.camera.as_ref()
     }
 
     pub fn tick(&mut self) -> Result<(), String> {
@@ -1071,6 +1105,7 @@ mod tests {
             threads: 1,
             window: false,
             camera: None,
+            camera_alternatives: Vec::new(),
             resilient: false,
             show_no_signal: false,
             show_card: false,
@@ -1087,6 +1122,7 @@ mod tests {
             inputs: Vec::new(),
             video: None,
             camera: None,
+            camera_index: None,
             writer: VideoWriter::new(
                 &scratch,
                 rect,

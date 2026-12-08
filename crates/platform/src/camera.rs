@@ -33,6 +33,12 @@ pub fn list() -> Result<Vec<CameraInfo>, String> {
     .map_err(|error| camera_error(&error))?;
     Ok(devices
         .into_iter()
+        // A backend may enumerate nodes it cannot capture from; the Linux one
+        // does, see `platform_linux::camera::is_video_capture`.
+        .filter(|device| match device.index() {
+            CameraIndex::Index(index) => crate::backend::camera::is_video_capture(*index),
+            _ => true,
+        })
         .map(|device| CameraInfo {
             name: device.human_name(),
             index: device.index().clone(),

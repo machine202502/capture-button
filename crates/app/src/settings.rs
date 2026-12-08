@@ -196,6 +196,9 @@ pub struct Settings {
     /// The saved combination of every hotkey action, in `HOTKEY_DEFS` order.
     /// An empty combination means the action is unbound.
     pub hotkeys: Vec<HotkeyBinding>,
+    /// Display name of the camera the last camera video opened. The tray's
+    /// camera video starts there; empty means "no camera used yet".
+    pub last_camera_video: String,
     /// Whether the desktop's hotkey dialog has already been answered once on a
     /// session that owns the combinations. It keeps a deliberate "no hotkeys"
     /// from turning back into a proposal at every start.
@@ -232,6 +235,7 @@ impl Default for Settings {
                 .map(|def| HotkeyBinding::unset(def.action))
                 .collect(),
             hotkeys_configured: false,
+            last_camera_video: String::new(),
             folders: media::OutputFolders::EMPTY,
         }
     }
@@ -249,6 +253,7 @@ impl Settings {
         };
         settings.ui_language = registry.string("ui_language", "");
         settings.hotkeys_configured = registry.dword("hotkey_configured", 0) != 0;
+        settings.last_camera_video = registry.string("last_camera_video", "");
         // The per-action keys are the same ones earlier versions wrote
         // (`hotkey_area`, `hotkey_stop`), so an upgrade keeps them.
         settings.hotkeys = hotkey_defs()
@@ -437,6 +442,7 @@ impl Settings {
         registry.set_dword("threads", self.threads);
         registry.set_string("ui_language", &self.ui_language);
         registry.set_dword("hotkey_configured", self.hotkeys_configured as u32);
+        registry.set_string("last_camera_video", &self.last_camera_video);
         for def in hotkey_defs() {
             let combination = self.hotkey(def.action);
             registry.set_string(def.settings_key, combination);
