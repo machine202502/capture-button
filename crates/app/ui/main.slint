@@ -1040,7 +1040,7 @@ export component MainWindow inherits Window {
                                     vertical-alignment: center;
                                 }
                                 row-change-ta := TouchArea {
-                                    enabled: row.value != "" && !root.hotkeys-pending;
+                                    enabled: !root.hotkeys-pending;
                                     mouse-cursor: pointer;
                                     clicked => { root.hotkey-change(row.action); }
                                 }

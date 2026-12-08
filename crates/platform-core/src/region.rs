@@ -397,6 +397,13 @@ impl Model {
         }
     }
 
+    /// The bin button: drop every annotation and the redo history, so the
+    /// screen starts clean again.
+    fn clear_annotations(&mut self) {
+        self.shapes.clear();
+        self.redo.clear();
+    }
+
     pub fn press(&mut self, index: usize, point: Point, metrics: &dyn Metrics) -> Action {
         let Some(button) = self
             .buttons
@@ -461,7 +468,7 @@ impl Model {
                 Action::Redraw
             }
             Role::Delete => {
-                self.undo();
+                self.clear_annotations();
                 Action::Redraw
             }
             Role::Copy => Action::Copy,
@@ -551,7 +558,7 @@ impl Model {
         } else if control && key == Key::Character('S') {
             action = Action::SaveDialog;
         } else if key == Key::Delete {
-            self.undo();
+            self.clear_annotations();
         } else if key == Key::Tab {
             let next = self.next_monitor();
             if matches!(next, Action::NextMonitor) {
@@ -1554,6 +1561,59 @@ mod tests {
         assert!(!role_enabled(&none, &none, false, Role::Record));
         assert!(role_enabled(&none, &none, true, Role::RecordMkv));
         assert!(role_enabled(&none, &none, false, Role::Copy));
+    }
+
+    #[test]
+    fn ctrl_z_undoes_and_ctrl_shift_z_redoes() {
+        let mut model = model(Overlay::Screenshot);
+        model.shapes.push(shape());
+
+        assert!(matches!(
+            model.key_down(Key::Character('Z'), true, false, &Fixed),
+            Action::Redraw
+        ));
+        assert!(model.shapes.is_empty());
+        assert_eq!(model.redo.len(), 1);
+
+        assert!(matches!(
+            model.key_down(Key::Character('Z'), true, true, &Fixed),
+            Action::Redraw
+        ));
+        assert_eq!(model.shapes.len(), 1);
+        assert!(model.redo.is_empty());
+    }
+
+    #[test]
+    fn the_delete_button_clears_every_annotation_and_the_redo_history() {
+        let mut model = model(Overlay::Screenshot);
+        model.selection = Some(Selection {
+            x: 100,
+            y: 100,
+            w: 200,
+            h: 100,
+        });
+        model.shapes.push(shape());
+        model.shapes.push(shape());
+        model.redo.push(shape());
+        model.layout(&Fixed);
+        let index = model
+            .buttons
+            .iter()
+            .position(|button| button.role == Role::Delete)
+            .expect("the overlay has a delete button");
+
+        assert!(matches!(
+            model.press(index, Point { x: 0, y: 0 }, &Fixed),
+            Action::Redraw
+        ));
+        assert!(model.shapes.is_empty());
+        assert!(model.redo.is_empty());
+
+        // The Delete key is the same action.
+        model.shapes.push(shape());
+        model.key_down(Key::Delete, false, false, &Fixed);
+        assert!(model.shapes.is_empty());
+        assert!(model.redo.is_empty());
     }
 
     #[test]

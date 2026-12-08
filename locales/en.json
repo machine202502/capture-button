@@ -94,6 +94,7 @@
     "Hide the window while capturing": "Hide the window while capturing",
     "Close button hides to the tray": "Close button hides to the tray",
     "Copy the saved file to the clipboard": "Copy the saved file to the clipboard",
+    "Copying needs wl-clipboard on Wayland or xclip on X11.\nInstall: {command}": "Copying needs wl-clipboard on Wayland or xclip on X11.\nInstall: {command}",
     "Clicking the tray icon starts area selection": "Clicking the tray icon starts area selection",
     "Left click starts area selection, right click opens the menu.": "Left click starts area selection, right click opens the menu.",
     "A single click opens the menu; double-click starts area selection, right click opens the menu.": "A single click opens the menu; double-click starts area selection, right click opens the menu.",

@@ -1523,6 +1523,7 @@ mod tests {
         assert_eq!(key_from_text("\u{007f}"), Some(Key::Delete));
         assert_eq!(key_from_text("\u{F700}"), Some(Key::ArrowUp));
         assert_eq!(key_from_text("z"), Some(Key::Character('Z')));
+        assert_eq!(key_from_text("Z"), Some(Key::Character('Z')));
         // Ctrl+Z on Windows arrives as the control character.
         assert_eq!(key_from_text("\u{001a}"), Some(Key::Character('Z')));
         assert_eq!(key_from_text("ab"), None);

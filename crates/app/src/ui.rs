@@ -342,7 +342,7 @@ enum UiCommand {
 static UI_REQUESTS: Mutex<Vec<UiRequest>> = Mutex::new(Vec::new());
 static UI_VISIBLE: AtomicBool = AtomicBool::new(false);
 static UI_WEAK: Mutex<Option<slint::Weak<MainWindow>>> = Mutex::new(None);
-static UI_TX: OnceLock<Sender<UiCommand>> = OnceLock::new();
+static UI_TX: OnceLock<Option<Sender<UiCommand>>> = OnceLock::new();
 
 /// Slint's software renderer can come back from a minimize with an empty back
 /// buffer on Windows. The platform subclasses the Slint HWND and nudges it on
@@ -385,17 +385,36 @@ pub fn show(controls: &Controls) {
         activate();
         return;
     }
-    let tx = UI_TX.get_or_init(|| {
-        let (tx, rx) = mpsc::channel();
-        std::thread::Builder::new()
-            .name("CaptureButton-ui".into())
-            .spawn(move || ui_thread(rx))
-            .expect("start the UI thread");
-        tx
-    });
+    let Some(tx) = ui_sender() else {
+        return;
+    };
     UI_VISIBLE.store(true, Ordering::Relaxed);
     tx.send(UiCommand::Show(controls.clone())).ok();
     wake_ui_thread();
+}
+
+/// Starts the UI thread on first use and returns its command channel.
+///
+/// The thread is also started by the area overlay: a tray-only start (the main
+/// window was never shown) still has to draw the Slint overlay, and Linux has
+/// no native overlay to fall back to. `None` means the thread could not be
+/// started.
+fn ui_sender() -> Option<&'static Sender<UiCommand>> {
+    UI_TX
+        .get_or_init(|| {
+            let (tx, rx) = mpsc::channel();
+            match std::thread::Builder::new()
+                .name("CaptureButton-ui".into())
+                .spawn(move || ui_thread(rx))
+            {
+                Ok(_) => Some(tx),
+                Err(error) => {
+                    eprintln!("Capture Button: could not start the UI thread: {error}");
+                    None
+                }
+            }
+        })
+        .as_ref()
 }
 
 /// The UI thread parks in `WaitMessage`, not in `recv`, so posting a command
@@ -472,6 +491,12 @@ fn ui_thread(rx: mpsc::Receiver<UiCommand>) {
                 continue;
             }
         };
+        // The desktop id the window carries. GNOME groups a Wayland window with
+        // its menu entry only when that id equals the entry's file name, so
+        // without it the dock shows a placeholder gear beside the application
+        // icon. Slint passes the id to winit as the Wayland `app_id` and the
+        // X11 `WM_CLASS`; it has to be set before the window is shown.
+        let _ = slint::set_xdg_app_id(platform::runtime::APP_ID);
         bind(&ui, &controls);
         sync_labels(&ui);
         *UI_WEAK.lock().unwrap_or_else(|e| e.into_inner()) = Some(ui.as_weak());
@@ -517,7 +542,9 @@ fn ui_thread(rx: mpsc::Receiver<UiCommand>) {
 
 /// Opens the Slint area overlay on this process's Slint UI thread.
 ///
-/// The UI thread is in one of two states, and both have to work:
+/// The UI thread is started on demand, so the overlay also works when the
+/// application was started in the tray and the main window was never shown.
+/// The thread is in one of two states, and both have to work:
 ///
 /// * the main window is visible, so its `ui.run()` event loop can create and
 ///   show the overlay inside itself (`invoke_from_event_loop`);
@@ -525,11 +552,10 @@ fn ui_thread(rx: mpsc::Receiver<UiCommand>) {
 ///   event loop running: the model goes through the command channel, the thread
 ///   is woken, runs the overlay's own loop, and parks again afterwards.
 ///
-/// Returns false when there is no UI thread to host the overlay (the app was
-/// started hidden and never opened its window), so the caller can fall back to
-/// the native overlay.
+/// Returns false when the UI thread cannot be started, so the caller can fall
+/// back to the native overlay.
 pub fn open_region_overlay(model: platform::region::Model) -> bool {
-    let Some(tx) = UI_TX.get() else {
+    let Some(tx) = ui_sender() else {
         return false;
     };
     if visible() {
@@ -1007,6 +1033,50 @@ fn monitor_names(monitors: &[platform::screen::MonitorInfo]) -> Vec<slint::Share
     names
 }
 
+/// The hotkey table shows a combination, while the desktop portal stores the
+/// sentence it reported (`Press <Shift><Control>F12`). Reduce that back to
+/// `Ctrl+Shift+F12`; values from the X11 fallback and from Windows are already
+/// combinations and pass through unchanged.
+fn hotkey_label(value: &str) -> String {
+    let Some(trigger) = value.strip_prefix("Press ") else {
+        return value.to_string();
+    };
+    let (mut ctrl, mut alt, mut shift, mut meta) = (false, false, false, false);
+    let mut rest = trigger.trim();
+    while let Some((name, tail)) = rest
+        .strip_prefix('<')
+        .and_then(|rest| rest.split_once('>'))
+    {
+        match name.to_ascii_lowercase().as_str() {
+            "control" | "ctrl" => ctrl = true,
+            "alt" => alt = true,
+            "shift" => shift = true,
+            "super" | "meta" => meta = true,
+            _ => break,
+        }
+        rest = tail.trim_start();
+    }
+    if !(ctrl || alt || shift || meta) {
+        return trigger.trim().to_string();
+    }
+    let mut label = String::new();
+    for (pressed, name) in [(ctrl, "Ctrl"), (alt, "Alt"), (shift, "Shift"), (meta, "Super")] {
+        if pressed {
+            label.push_str(name);
+            label.push('+');
+        }
+    }
+    match rest {
+        "" => {
+            label.pop();
+        }
+        "space" => label.push_str("Space"),
+        key if key.chars().count() == 1 => label.push_str(&key.to_ascii_uppercase()),
+        key => label.push_str(key),
+    }
+    label
+}
+
 /// The Settings rows of the hotkey table: one per action, in table order.
 fn hotkey_rows(model: &Model) -> Vec<HotkeyRow> {
     hotkey_defs()
@@ -1021,7 +1091,7 @@ fn hotkey_rows(model: &Model) -> Vec<HotkeyRow> {
             HotkeyRow {
                 action: def.action.index() as i32,
                 label: tr(def.label_key).into(),
-                value: value.into(),
+                value: hotkey_label(value).into(),
             }
         })
         .collect()
@@ -2114,6 +2184,22 @@ mod tests {
         controls.load_ui(&settings);
         assert_eq!(controls.hotkey(HotkeyAction::Area), "Ctrl+Shift+A");
         assert_eq!(controls.hotkey(HotkeyAction::Stop), "Alt+F9");
+    }
+
+    #[test]
+    fn the_desktop_report_becomes_a_hotkey_label() {
+        assert_eq!(
+            hotkey_label("Press <Shift><Control>F12"),
+            "Ctrl+Shift+F12"
+        );
+        assert_eq!(hotkey_label("Press <Control>q"), "Ctrl+Q");
+        assert_eq!(
+            hotkey_label("Press <Control><Alt><Shift><Super>space"),
+            "Ctrl+Alt+Shift+Super+Space"
+        );
+        // The X11 fallback and Windows already store a combination.
+        assert_eq!(hotkey_label("Ctrl+Shift+F12"), "Ctrl+Shift+F12");
+        assert_eq!(hotkey_label(""), "");
     }
 
     #[test]

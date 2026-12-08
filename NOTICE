@@ -2,6 +2,8 @@ Capture Button includes third-party components.
 
 FFmpeg (https://ffmpeg.org) and x264 (https://www.videolan.org/developers/x264.html) are licensed under the GNU General Public License, version 2 or later. The text is in COPYING. Their license page is https://ffmpeg.org/legal.html.
 
+`vendor/i-slint-backend-winit` is a copy of the winit backend of Slint 1.19.0 with a small local change (layout-independent Ctrl+letter shortcuts). It keeps Slint's license: GPL-3.0-only, or the Slint royalty-free or commercial license. The texts are in `vendor/i-slint-backend-winit/LICENSES/`; see https://slint.dev for the project.
+
 That FFmpeg build also statically links other libraries, including zlib, libwebp, and LAME. The copyright and license text for each library in a given build is in THIRD-PARTY.txt next to the executable.
 
 Overlay icons use Phosphor (assets/Phosphor.ttf) from Phosphor Icons (https://phosphoricons.com). Copyright (c) 2020 Phosphor Icons. The font is under the MIT License:

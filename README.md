@@ -73,6 +73,13 @@ A release attaches two Linux files:
   `/usr/lib/capture-button` with a `/usr/bin/capture-button` symlink, a desktop
   entry, and the icon.
 
+Copying to the clipboard runs `wl-copy` (`wl-clipboard` on Wayland) or `xclip`
+(on X11); the save, folder and error dialogs use `zenity`, and links open through
+`xdg-open` (`xdg-utils`). The `.deb` depends on all of them. The AppImage cannot
+declare dependencies, so install them yourself
+(`sudo apt install wl-clipboard xclip zenity xdg-utils`); if a clipboard helper
+is missing, the app shows the install command for the detected package manager.
+
 Playing a recording in Totem needs `gstreamer1.0-libav`, which supplies the
 H.264 and AAC decoders a stock Ubuntu does not ship, plus
 `gstreamer1.0-plugins-good` for the Matroska demuxer. The `.deb` only

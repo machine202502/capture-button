@@ -139,16 +139,6 @@ fn audio_toggle_profile(id: i32) -> Option<ProfileRef> {
     }
 }
 
-/// Logs a warning once per process. A capture that cannot reach the clipboard
-/// fails on every save; one line says the same thing as a hundred.
-fn warn_once(text: &str) {
-    use std::sync::atomic::{AtomicBool, Ordering};
-    static WARNED: AtomicBool = AtomicBool::new(false);
-    if !WARNED.swap(true, Ordering::Relaxed) {
-        platform::logging::warn(text);
-    }
-}
-
 fn hide_while_active(from_window: bool, setting_on: bool) -> bool {
     from_window && setting_on
 }
@@ -1783,8 +1773,22 @@ impl App {
         self.refresh_history();
         if self.settings.clipboard {
             if let Err(error) = media::copy_file_to_clipboard(&path) {
-                warn_once(&format!("copy file to clipboard failed: {error}"));
+                self.report_clipboard_failure(&error);
             }
+        }
+    }
+
+    /// A capture that cannot reach the clipboard fails on every save. Explain
+    /// the first failure in the window — the message carries the command that
+    /// installs the helper on a build without package dependencies, such as the
+    /// AppImage — and only log later ones so the dialog does not repeat.
+    fn report_clipboard_failure(&self, error: &str) {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        static REPORTED: AtomicBool = AtomicBool::new(false);
+        if REPORTED.swap(true, Ordering::Relaxed) {
+            platform::logging::warn(format!("copy file to clipboard failed: {error}"));
+        } else {
+            self.error(error);
         }
     }
 
@@ -2183,12 +2187,14 @@ impl App {
 }
 
 fn main() {
+    // Logging comes first: the hotkey portal probe below runs before the window
+    // exists, and its failure has to reach the log rather than be swallowed.
+    platform::logging::init();
     platform::update::init();
     if !platform::shell::init() {
         return;
     }
     platform::i18n::init(&Settings::load(platform::shell::hotkey_choice()).ui_language);
-    platform::logging::init();
     let hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         platform::logging::error(format!("panic: {info}"));

@@ -37,6 +37,19 @@ On Windows both renderers are available and the hidden setting `region_renderer`
 in `HKCU\Software\CaptureButton` selects one: `0` (default) = GDI, `1` = Slint.
 The value is read at startup; it does not appear in the Settings window.
 
+### Layout-independent Ctrl+letter in the Slint overlay
+
+Slint 1.19's key event carries only the text the active layout produces, and on
+a non-Latin layout Ctrl+Z arrives as `я`, so a text comparison would not match
+the Latin shortcut. The winit backend is vendored in
+`vendor/i-slint-backend-winit` with one change: while Ctrl is held and Alt is
+not, a single non-Latin character is replaced by the Latin letter of the
+physical key (`winit`'s `physical_key`); a Latin character is kept, so AZERTY,
+Dvorak and QWERTZ keep their character-based shortcuts. The root `Cargo.toml`
+selects the copy with `[patch.crates-io]`. Re-apply the change to
+`winitwindowadapter.rs` when Slint is upgraded; the Windows GDI overlay does not
+need it because it already uses virtual-key codes.
+
 ## Status
 
 The split is in place. `platform-core` holds every OS-neutral type and rule:
@@ -147,3 +160,25 @@ portal lists what its backend offers. On the e2e VM the single QEMU connector
 `Virtual-1` has no name, so the portal labels it "Unknown Display"; the
 "Application Window" tab lists the windows. An empty list therefore means the
 portal could not enumerate sources, and the application never fabricates one.
+
+### The dock matches the window by its application id
+
+The app writes `~/.local/share/applications/capture-button.desktop` and the 256
+pixel icon at start-up (`platform-linux/src/desktop.rs`). GNOME pairs a window
+with that entry by the window's application id, so `app/src/ui.rs` calls
+`slint::set_xdg_app_id("capture-button")` before the window is shown; Slint
+forwards the id to winit's Wayland `app_id` and X11 `WM_CLASS`. The id equals the
+entry's file name without the suffix and its `StartupWMClass`. Without it GNOME
+cannot match the window and draws a placeholder gear as a second dock icon next
+to the launcher.
+
+### Clipboard and dialogs are external programs
+
+`copy_text_to_clipboard` starts `wl-copy` on Wayland or `xclip` on X11 and writes
+the selection to its stdin; `copy_file_to_clipboard` sends a percent-encoded
+`text/uri-list`. The save, folder and error dialogs are `zenity`, and files,
+folders and links open through `gio`/`xdg-open`. The `.deb` lists all of them in
+`Depends`. An AppImage declares no dependencies, so when no clipboard helper can
+be started the error — in the status line and in the dialog — names the install
+command for the distribution's package manager (apt, dnf, pacman, zypper, apk,
+xbps or eopkg).

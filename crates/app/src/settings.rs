@@ -400,6 +400,12 @@ impl Settings {
     }
 
     pub fn save(&self) {
+        // A unit test that exercises a control must not rewrite the developer's
+        // real store. The e2e run is a normal binary with `--test-mode`, so it
+        // still writes the separate `settings-test.conf`.
+        if cfg!(test) {
+            return;
+        }
         let Some(registry) = Store::open() else {
             return;
         };

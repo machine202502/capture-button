@@ -1,9 +1,19 @@
 [workspace]
 members = ["crates/app", "crates/platform", "crates/platform-core", "crates/platform-linux", "crates/platform-windows"]
 resolver = "2"
+exclude = ["vendor/i-slint-backend-winit"]
+
+# The winit backend of Slint 1.19.0 is vendored for one change: Ctrl+letter
+# shortcuts report the Latin letter of the physical key even when the active
+# layout produces a non-Latin character (Ctrl+Z on a Russian keyboard). Slint's
+# public key event only carries the key's text, so the fix belongs in the
+# backend. Re-apply it when Slint is upgraded; see the diff against the
+# upstream crate in vendor/i-slint-backend-winit.
+[patch.crates-io]
+i-slint-backend-winit = { path = "vendor/i-slint-backend-winit" }
 
 [workspace.package]
-version = "0.6.1"
+version = "0.6.2"
 edition = "2021"
 license = "MIT"
 

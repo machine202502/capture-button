@@ -1,5 +1,6 @@
 //! Files, time, clipboard and dialogs on Linux.
 
+use platform_core::i18n::trf;
 use platform_core::time::LocalTime;
 use platform_core::types::{AudioDevice, Frame, OutputCategory, OutputFolders, Rect};
 use std::path::{Path, PathBuf};
@@ -152,8 +153,68 @@ pub fn copy_text_to_clipboard(text: &str) -> Result<(), String> {
 
 /// Puts a file reference into the clipboard as a `text/uri-list`.
 pub fn copy_file_to_clipboard(path: &Path) -> Result<(), String> {
-    let uri = format!("file://{}\r\n", path.display());
+    let mut uri = file_uri(path);
+    uri.push_str("\r\n");
     copy_to_clipboard(uri.as_bytes(), Some("text/uri-list"))
+}
+
+/// `file:///…` with every byte outside the URI unreserved set percent-encoded.
+///
+/// A path with a space, `#`, `%` or a non-ASCII name is not a URI as it stands,
+/// and a file manager refuses to paste a malformed `text/uri-list` entry.
+fn file_uri(path: &Path) -> String {
+    use std::os::unix::ffi::OsStrExt;
+
+    let mut uri = String::from("file://");
+    for &byte in path.as_os_str().as_bytes() {
+        match byte {
+            b'/' | b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
+                uri.push(byte as char)
+            }
+            other => uri.push_str(&format!("%{other:02X}")),
+        }
+    }
+    uri
+}
+
+/// The two clipboard helpers, as package names.
+const CLIPBOARD_PACKAGES: &str = "wl-clipboard xclip";
+
+/// How the clipboard helpers are installed on this distribution.
+///
+/// The Debian package depends on both. An AppImage cannot install anything, so
+/// the failure message carries a command the user can run. The first package
+/// manager found in `PATH` wins; without one the packages are named as they
+/// are, so the message still says what to look for.
+fn clipboard_install_command() -> String {
+    clipboard_install_command_for(&on_path)
+}
+
+fn clipboard_install_command_for(available: &dyn Fn(&str) -> bool) -> String {
+    for (manager, install) in [
+        ("apt", "sudo apt install"),
+        ("dnf", "sudo dnf install"),
+        ("yum", "sudo yum install"),
+        ("pacman", "sudo pacman -S --needed"),
+        ("zypper", "sudo zypper install"),
+        ("apk", "sudo apk add"),
+        ("xbps-install", "sudo xbps-install -S"),
+        ("eopkg", "sudo eopkg install"),
+    ] {
+        if available(manager) {
+            return format!("{install} {CLIPBOARD_PACKAGES}");
+        }
+    }
+    format!("{CLIPBOARD_PACKAGES} (use your package manager)")
+}
+
+/// The error shown when the session has no clipboard helper at all. It names
+/// the command a portable build has to run, since nothing installs it.
+fn missing_clipboard_error() -> String {
+    trf(
+        "Copying needs wl-clipboard on Wayland or xclip on X11.\nInstall: {command}",
+        &[("command", &clipboard_install_command())],
+    )
 }
 
 fn copy_to_clipboard(input: &[u8], mime: Option<&str>) -> Result<(), String> {
@@ -180,9 +241,7 @@ fn copy_to_clipboard(input: &[u8], mime: Option<&str>) -> Result<(), String> {
             Err(error) => last_error = Some(error),
         }
     }
-    Err(last_error.unwrap_or_else(|| {
-        "no clipboard tool is available: install wl-clipboard on Wayland or xclip on X11".into()
-    }))
+    Err(last_error.unwrap_or_else(missing_clipboard_error))
 }
 
 /// Whether `program` can be started from this session's `PATH`.
@@ -552,6 +611,51 @@ mod tests {
         platform_core::paths::set_folders(&OutputFolders::EMPTY);
         std::fs::remove_dir_all(&home).unwrap();
         std::fs::remove_dir_all(&chosen).unwrap();
+    }
+
+    #[test]
+    fn a_file_uri_escapes_what_is_not_a_uri() {
+        assert_eq!(
+            file_uri(Path::new("/home/e2e/Documents/Capture Button/a b.png")),
+            "file:///home/e2e/Documents/Capture%20Button/a%20b.png"
+        );
+        assert_eq!(
+            file_uri(Path::new("/home/e2e/Документы/100%#1.png")),
+            "file:///home/e2e/%D0%94%D0%BE%D0%BA%D1%83%D0%BC%D0%B5%D0%BD%D1%82%D1%8B/100%25%231.png"
+        );
+        assert_eq!(
+            file_uri(Path::new("/home/e2e/CaptureButton/a-b_c.1~2.png")),
+            "file:///home/e2e/CaptureButton/a-b_c.1~2.png"
+        );
+    }
+
+    #[test]
+    fn the_clipboard_command_follows_the_package_manager() {
+        assert_eq!(
+            clipboard_install_command_for(&|program| program == "apt"),
+            "sudo apt install wl-clipboard xclip"
+        );
+        assert_eq!(
+            clipboard_install_command_for(&|program| program == "pacman"),
+            "sudo pacman -S --needed wl-clipboard xclip"
+        );
+        // `dnf` is checked before `yum`; on Fedora both exist.
+        assert_eq!(
+            clipboard_install_command_for(&|program| program == "dnf" || program == "yum"),
+            "sudo dnf install wl-clipboard xclip"
+        );
+        assert_eq!(
+            clipboard_install_command_for(&|_| false),
+            "wl-clipboard xclip (use your package manager)"
+        );
+    }
+
+    #[test]
+    fn the_missing_clipboard_error_carries_the_install_command() {
+        let error = missing_clipboard_error();
+        assert!(error.contains("wl-clipboard"), "{error}");
+        assert!(error.contains("xclip"), "{error}");
+        assert!(!error.contains("{command}"), "the placeholder is left: {error}");
     }
 
     /// A handler that keeps the opener's stderr open used to freeze the whole

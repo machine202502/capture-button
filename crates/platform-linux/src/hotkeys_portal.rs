@@ -200,8 +200,13 @@ async fn serve(mut commands: tokio::sync::mpsc::UnboundedReceiver<Command>) {
     while let Some(command) = commands.recv().await {
         match command {
             Command::Probe(reply) => {
-                let usable = probe(&mut connection).await.is_ok();
-                let _ = reply.send(usable);
+                let result = probe(&mut connection).await;
+                if let Err(error) = &result {
+                    logging::warn(format!(
+                        "hotkeys: the GlobalShortcuts probe failed: {error}"
+                    ));
+                }
+                let _ = reply.send(result.is_ok());
             }
             Command::Bind {
                 bindings,
@@ -247,10 +252,22 @@ async fn probe(connection: &mut Option<zbus::Connection>) -> Result<(), String> 
     if proxy.version() < 1 {
         return Err("the portal has no GlobalShortcuts interface".into());
     }
-    let session = proxy
-        .create_session(CreateSessionOptions::default())
-        .await
-        .map_err(|error| error.to_string())?;
+    let session = match proxy.create_session(CreateSessionOptions::default()).await {
+        Ok(session) => session,
+        Err(first) => {
+            // A portal that was just activated can refuse the first session and
+            // accept the next one. Retrying once keeps a cold start from
+            // disabling the global hotkeys for the rest of the process.
+            logging::warn(format!(
+                "hotkeys: the GlobalShortcuts session failed, retrying: {first}"
+            ));
+            tokio::time::sleep(Duration::from_millis(250)).await;
+            proxy
+                .create_session(CreateSessionOptions::default())
+                .await
+                .map_err(|error| error.to_string())?
+        }
+    };
     let _ = session.close().await;
     Ok(())
 }

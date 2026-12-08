@@ -186,13 +186,20 @@ install -m 644 "$desktop" "$debroot/usr/share/applications/capture-button.deskto
 # Runtime dependencies follow the release binary's ldd, plus pulseaudio-utils:
 # system audio is recorded through parec because ALSA/cpal cannot see the
 # output monitor, so it is part of the recording feature and belongs in
-# Depends. Ubuntu 24.04's t64 packages provide the old names (libasound2,
-# libpipewire-0.3-0, libpng16-16), so these Debian-style names also resolve
-# there. X11 and Wayland are loaded with dlopen, so ldd cannot see them.
+# Depends. The app also starts external programs the linker cannot see:
+# wl-copy (wl-clipboard) serves the Wayland clipboard and xclip the X11 one,
+# zenity draws the save, folder and error dialogs, and xdg-open from xdg-utils
+# opens files, folders and links. An AppImage declares no
+# dependencies; the clipboard error names the command to run instead, and
+# README lists the rest. Ubuntu 24.04's t64 packages provide the old names
+# (libasound2, libpipewire-0.3-0, libpng16-16), so these Debian-style names
+# also resolve there. X11 and Wayland are loaded with dlopen, so ldd cannot
+# see them.
 depends="libc6 (>= 2.39), libgcc-s1, libasound2, libpipewire-0.3-0, pulseaudio-utils, \
 libfontconfig1, libfreetype6, zlib1g, libbz2-1.0, libexpat1, libpng16-16, libbrotli1, \
 libx11-6, libxcursor1, libxrandr2, libxi6, libxkbcommon0, libxkbcommon-x11-0, \
-libwayland-client0, libwayland-cursor0, libwayland-egl1"
+libwayland-client0, libwayland-cursor0, libwayland-egl1, wl-clipboard, xclip, zenity, \
+xdg-utils"
 # The app does not decode during playback, so GStreamer is only recommended:
 # the system player (Totem) needs libav for H.264/AAC and plugins-good for
 # Matroska, while VLC brings its own decoders. apt installs Recommends by

@@ -2,11 +2,14 @@
 //!
 //! An AppImage does not install itself into the application menu, and a build
 //! run from the source tree has no menu entry at all. GNOME then cannot match
-//! the window (`WM_CLASS` is `CaptureButton`) to an application and draws its
-//! placeholder gear in the dock and in the window list instead of the project
-//! icon. The application therefore integrates itself for the current user on
-//! start-up: it writes the menu entry and the icons unless they are already
-//! exactly right.
+//! the window to an application and draws its placeholder gear in the dock and
+//! in the window list instead of the project icon. The application therefore
+//! integrates itself for the current user on start-up: it writes the menu entry
+//! and the icons unless they are already exactly right.
+//!
+//! The window is matched by its application id, which the Slint window carries
+//! through `slint::set_xdg_app_id` (see `app/src/ui.rs`); it has to be this
+//! entry's file name without the suffix.
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -25,8 +28,9 @@ pub(crate) const DESKTOP_NAME: &str = "capture-button.desktop";
 
 /// The application id the desktop portal knows this application by: the menu
 /// entry's file name without the `.desktop` suffix. The portal resolves the
-/// app info through it, so it has to match [`DESKTOP_NAME`].
-pub(crate) const APP_ID: &str = "capture-button";
+/// app info through it, and the window carries it as its Wayland `app_id` /
+/// X11 `WM_CLASS`, so it has to match [`DESKTOP_NAME`].
+pub(crate) const APP_ID: &str = platform_core::runtime::APP_ID;
 
 /// The icon name the entry points at; the file itself is `capture-button.png`
 /// in the hicolor theme.
@@ -97,8 +101,9 @@ fn process_icon_names_for(appimage: Option<&Path>, current: Option<&Path>) -> Ve
     names
 }
 
-/// The menu entry. It names `CaptureButton` as the window class, which is what
-/// GNOME matches `WM_CLASS` against, and the icon installed next to it.
+/// The menu entry. It names the application id as the window class, which is
+/// what GNOME matches a window against on Wayland (the `app_id`) and on X11
+/// (the `WM_CLASS`), and the icon installed next to it.
 fn entry_content(executable: &Path) -> String {
     format!(
         "[Desktop Entry]\n\
@@ -108,7 +113,7 @@ fn entry_content(executable: &Path) -> String {
          Exec={} %U\n\
          Icon={ICON_NAME}\n\
          Terminal=false\n\
-         StartupWMClass=CaptureButton\n\
+         StartupWMClass={APP_ID}\n\
          Categories=Utility;Graphics;\n\
          Keywords=screenshot;screen;capture;record;\n",
         exec_field(executable)
@@ -233,7 +238,6 @@ mod tests {
             "Name=Capture Button",
             "Icon=capture-button",
             "Terminal=false",
-            "StartupWMClass=CaptureButton",
             "Categories=Utility;Graphics;",
             "Exec=\"/usr/bin/capture-button\" %U",
         ] {
@@ -242,6 +246,14 @@ mod tests {
                 "missing {line} in:\n{entry}"
             );
         }
+        // The window's app id is the entry's file name; the window class has to
+        // be the same string or GNOME keeps the running window and the pinned
+        // launcher apart.
+        assert!(
+            entry.contains(&format!("StartupWMClass={APP_ID}\n")),
+            "{entry}"
+        );
+        assert_eq!(APP_ID, "capture-button");
     }
 
     #[test]

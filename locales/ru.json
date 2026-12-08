@@ -94,6 +94,7 @@
     "Hide the window while capturing": "Скрывать окно во время захвата",
     "Close button hides to the tray": "Кнопка закрытия скрывает в трей",
     "Copy the saved file to the clipboard": "Копировать сохранённый файл в буфер обмена",
+    "Copying needs wl-clipboard on Wayland or xclip on X11.\nInstall: {command}": "Для копирования нужен wl-clipboard (Wayland) или xclip (X11).\nУстановка: {command}",
     "Clicking the tray icon starts area selection": "Клик по значку в трее запускает выделение области",
     "Left click starts area selection, right click opens the menu.": "Левый клик — выделение области, правый — меню.",
     "A single click opens the menu; double-click starts area selection, right click opens the menu.": "Одиночный клик открывает меню; выделение области — двойным кликом, правый клик — меню.",

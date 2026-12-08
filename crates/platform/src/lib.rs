@@ -11,7 +11,7 @@
 pub use platform_core::types::{
     AudioDevice, Format, Frame, OutputCategory, OutputFolders, Rect, UpdateState,
 };
-pub use platform_core::{frame, geom, palette, types};
+pub use platform_core::{frame, geom, palette, runtime, types};
 
 pub mod audio;
 pub mod camera;

@@ -143,7 +143,7 @@ checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
 
 [[package]]
 name = "app"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "ffmpeg-next",
  "platform",
@@ -1850,8 +1850,6 @@ dependencies = [
 [[package]]
 name = "i-slint-backend-winit"
 version = "1.19.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ecb1104c0220c068772ff60912a3dac80b95e1d491d801836256c870245a2162"
 dependencies = [
  "arboard",
  "block2 0.6.2",
@@ -3651,7 +3649,7 @@ checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 
 [[package]]
 name = "platform"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "cpal",
  "image",
@@ -3664,14 +3662,14 @@ dependencies = [
 
 [[package]]
 name = "platform-core"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "platform-linux"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "ab_glyph",
  "ashpd",
@@ -3689,7 +3687,7 @@ dependencies = [
 
 [[package]]
 name = "platform-windows"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "cpal",
  "image",

@@ -94,6 +94,7 @@
     "Hide the window while capturing": "捕获时隐藏窗口",
     "Close button hides to the tray": "关闭按钮隐藏到托盘",
     "Copy the saved file to the clipboard": "复制保存的文件到剪贴板",
+    "Copying needs wl-clipboard on Wayland or xclip on X11.\nInstall: {command}": "复制需要 Wayland 上的 wl-clipboard 或 X11 上的 xclip。\n安装：{command}",
     "Clicking the tray icon starts area selection": "点击托盘图标开始选择区域",
     "Left click starts area selection, right click opens the menu.": "左键单击开始选择区域，右键单击打开菜单。",
     "A single click opens the menu; double-click starts area selection, right click opens the menu.": "单击打开菜单；双击开始选择区域，右键单击打开菜单。",
